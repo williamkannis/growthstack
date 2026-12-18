@@ -87,30 +87,46 @@
 #' @export
 
 fit_growth <- function(
+    sp,   
+    age.df, 
+    prior_check = F,
     mod.form = c("vb","gz","lg"),
+    priors = NULL,
     nu=0,
-    fixed.effect = "random",
+    fixed.effect = c("random","categorical","continuous"),
     sample.groups,
     category = NULL, 
     predictors = NULL,  
     scale = T,
+    inst.growth.pred = F,
+    inst.growth.length = NULL,
     linear.predictions = F,  
     pred.len = 100,
-    sp,   
-    age.df, 
-    len.df = NULL,
+    y_rep = F,  # mod_diag = c() then y_rep <- "y_rep" %in% mod_diag
+    ppc = F,
+    resid = F,
+    r2_bayes = F,
+    log_lik = F,
+    sample_diag = F,
     ...,
     parallel = F,
-    mc.cores=NULL){
+    mc.cores=NULL
+    ){
   
+  # Input validation  ----------------------------------------------------------
+  mod.form <- factor(
+    match.arg(mod.form,several.ok = TRUE), 
+    levels = eval(formals()$mod.form)
+  )
   
-  # Prepare input data
-  input_list <- .prep_stan_data(
+
+  # Prepare input data  --------------------------------------------------------
+  data <- .prep_stan_data(
     sp=sp, 
     age.df=age.df, 
-    len.df = len.df,
-    nu=nu,
     sample.groups = sample.groups,   
+    inst.growth.pred = inst.growth.pred,
+    inst.growth.length = inst.growth.length,
     fixed.effect = fixed.effect,
     category = category, 
     predictors = predictors,  
@@ -118,60 +134,153 @@ fit_growth <- function(
     linear.predictions = linear.predictions,  
     pred.len = pred.len
   )
-  data <- input_list$stan_data
   
-  # Load in appropriate stan scripts
-  mods <- sapply(mod.form,.extract_stan_file,fixed.effect)
+  # Model options  -------------------------------------------------------------
+  
+  # Prior predictive check option override
+  if(prior_check == T) {
+    
+    # Will allow linear.prediction and other predictions for now as that may 
+    # be of some use to some people. Model fit should not be performed and these
+    # are hard disabled
+    
+    if(any(resid,r2_bayes,log_lik)){
+      warning(
+        'resid, r2_bayes, and log_lik will be set to FALSE for prior ',
+        'predictive check'
+      )
+      resid <- r2_bayes <- log_lik <- FALSE
+      
+    }
+    
+    if(!y_rep) {
+      warning('y_rep is always calculated during prior predictive check')
+      y_rep <- TRUE
+    }
+    
+  }
+  
+  # Model options
+  mod_settings <- list(
+    PRIOR = as.integer(prior_check),
+    NU = nu,
+    YREP = as.integer(y_rep),  # as.integer("y_rep" %in% mod_diag)
+    RESID = as.integer(resid),
+    BAYR2 = as.integer(r2_bayes),
+    LOGLIK = as.integer(log_lik)
+  )
+  
+  # Combine all input data
+  input_list <-c(data,mod_settings)
   
   
-  # Run all Stan models in parallel
+  # Model priors  -------------------------------------------------------------
+  
+  if (is.null(prior_list)) {
+    
+    warning(
+      "No priors supplied. Defualt priors will be supplied. See reference ",
+      "for more information"
+      )
+    
+  } 
+  
+  prior_list <- build_priors(mod.form, data, priors)
+    
+  
+  ## NEED WARNING THAT SAYS WHAT PRIORS ARE DEFUALT - THAT CAN BE IN PRIOR FUNCTION
+  
+  
+  # Run Models  ----------------------------------------------------------------
+  
+  # Load and compile model file
+  stan_path <- system.file(
+    "stan", "master_model_script.stan",
+    package = "growthstack",
+    mustWork = TRUE
+  )
+  mod <- cmdstanr::cmdstan_model(stan_path)
+
+  # Run all Stan models (parallel option)
   if(parallel){  
     out <- parallel::mclapply(
-      mods, 
-      rstan::stan,
-      data=data,
+      mod.form, 
+      .mod_run,
+      input_list,
+      prior_list,
       ...,
       mc.cores = mc.cores
-    )
+      )
   } else{
     out <- lapply(
-      mods, 
-      rstan::stan,
-      data=data,
+      mod.form, 
+      input_list,
+      prior_list,
       ...,
+      .mod_run
     )
   }
-  names(out) <- gsub("\\..*", "", basename(mods))
+  names(out) <- paste(mod.form,fixed.effect,sep="_")
   
-  # # Sampler diagnostics
+  # # Sampler diagnostics  -----------------------------------------------------
+  
   # diag <- lapply(out,.stan_diag)
   
   # return list of model outputs and input data
   # out_diag_list <- list(out,diag)
   # names(out_diag_list) <- c("model_out","sample_diagnostics")
   # c(out_diag_list,input_list) 
-  c(list(model_out = out),input_list)
+  list(model_out = out,data = input_list, priors, sampler_diag)
 
   
 }
 
+# Model run helper  ============================================================
+# Batch model run function
+.mod_run <- function(m, input_list, prior_list, ...) {
+  input_list$MOD <- as.integer(m)
+  input_list <- c(input_list,prior_list[[m]])
+  mod$sample(
+    data = input_list,
+    ...
+  )
+}
 
-# Data prep helper function  ---------------------------------------------------
+
+# Data prep helper function  ===================================================
+
 ## CHECK FOR LENGTH NAs
+
+
 .prep_stan_data <- function(
     sp, 
     age.df, 
-    len.df = NULL,
-    nu = 0,
+    inst.growth.pred = F,
+    inst.growth.length = NULL,
     sample.groups,
-    fixed.effect = "random",
+    fixed.effect = c("random","categorical","continuous"),
     category = NULL, 
     predictors = NULL,  
     scale = T,
     linear.predictions = F,  
     pred.len = 100){
   
-  # Verify age.df has proper coumns and formating
+  
+  # Validate fixed effect input  -----------------------------------------------
+  # FOR NOW, only allow one model structure - can update this in future
+  if(length(fixed.effect) > 1){
+    stop(
+      "Please supply only one value for fixed.effect. If you want to run ",
+      "multiple effect structures, you will need to run them seperately"
+      )
+  }
+  fixed.effect <- factor(
+    match.arg(fixed.effect), 
+    levels = eval(formals()$fixed.effect)
+  )
+  
+  
+  # Verify age.df has proper coumns and formating  -----------------------------
   if(!"species" %in% names(age.df)) {
     stop("Please make sure age.df has a column called 'species'")
   }
@@ -188,23 +297,27 @@ fit_growth <- function(
     stop("Please provide column names for sample.groups that appear in age.df")
   }
   
-  # If provided, make sure len.df has proper columns and formatting
-  if(!is.null(len.df)){
-    if(!"species" %in% names(len.df)) {
-      stop("Please make sure len.df has a column called 'species'")
+  
+  # Verify length for inst. growth prediction  ---------------------------------
+  if(!is.null(inst.growth.length)) {
+    if(!inst.growth.pred){
+      warning("inst.growth.length will ignored if inst.growth.pred is FALSE")
     }
-    if(!sp %in% len.df$species) {
-      stop("Please provide a species name for sp that is included in len.df")
+    if(!(inst.growth.length > 0) | !is.numeric(inst.growth.length)) {
+      stop(
+        "Please provide a positive, non-zero numerical value for ",
+        "inst.growth.length"
+        )
     }
-    if(!"length" %in% names(len.df)) {
-      stop("Please make sure len.df has a column called 'length'")
-    }
+  }
+  if(inst.growth.pred & is.null(inst.growth.length)) {
+    stop(
+    "Please provide a value for inst.growth.length when ",
+    "inst.growth.pred = TRUE"
+    )
   }
   
-  # Verify input arguments are valid
-  if(!fixed.effect %in% c("random","continuous","categorical")) {
-    stop('fixed effect must be "random","continuous",or "categorical"')
-  }
+  # Data preparation  ----------------------------------------------------------
   
   # Filter to species of interest and create numeric sample event ids
   sp_df <- age.df %>% 
@@ -217,6 +330,7 @@ fit_growth <- function(
     dplyr::mutate(sample_id = dplyr::cur_group_id()) %>% 
     dplyr::ungroup() %>% 
     dplyr::arrange(.data$sample_id)
+  n_sites <- dplyr::n_distinct(sp_df$sample_id)
   
   # Create table to bridge species specific sample_ids to years and sites
   sample_id_bridge <- sp_df %>% 
@@ -226,24 +340,38 @@ fit_growth <- function(
         )
       )
   
-  # Average length, to compare growth rates among groupings
-  # If no size structure data.set provided, use lengths from age.df
-  if(is.null(len.df)) len.df <- age.df
-  length_m <- len.df %>% 
-    dplyr::filter(.data$species == sp) %>% 
-    dplyr::summarise(n = mean(length,na.rm = T)) %>% 
-    dplyr::pull()
+  # length used to compare inst. growth rates among groupings
+  # If empty, no inst. growth predictions will be made
+  if(!inst.growth.pred) inst.growth.length <- 0
   
-  # Arrange data into input list for Stan analysis
+  
+  # Prepare input list for Stan analysis  --------------------------------------
   input_data <- list(
+    
+    # General fish data
     N = nrow(sp_df),
-    N_SITES = dplyr::n_distinct(sp_df$sample_id),
+    N_SITES = n_sites,
     LENGTH = sp_df$length,
-    AGE =sp_df$age,
+    AGE = sp_df$age,
+    HOLD_OUT = rep(0,length(sp_df$length)),
+    
+    # Grouping data
     ID = sp_df$sample_id,
-    LENGTH_M = length_m,
-    NU = nu
+    ID_BRIDGE = sample_id_bridge,
+    
+    # Empty 2nd-level effect data
+    EFF = as.integer(fixed.effect),
+    K = 0,
+    CAT = integer(0),
+    X = matrix(numeric(0),nrow = n_sites,ncol = 0),
+    
+    # Empty prediction data
+    N_PRED = 0,
+    PRED_X = matrix(numeric(0),nrow = 0,ncol = 0),
+    G_LENGTH = inst.growth.length
   )
+  
+  # Random effect data  --------------------------------------------------------
   
   # Return data if no fixed effects are indicated
   if(fixed.effect == "random") {
@@ -254,20 +382,20 @@ fit_growth <- function(
         )
     }
     
-    # Return input data and bridge table as a list
-    out <-list(input_data,sample_id_bridge,length_m)
-    names(out) <- c("stan_data","id_bridge","mean_length")
-    return(out)
+    return(input_data)
   }
   
-  # If fixed effects are specified, summarized predictor or categroical data
+  # Fixed effect data preparation  ---------------------------------------------
+  
+  # If fixed effects are specified, summarized predictor or categorical data
   # at sampling event level
   sample_df<- sp_df %>% 
     dplyr::select(tidyr::all_of(c("sample_id",category,predictors))) %>% 
     dplyr::distinct() %>% 
     dplyr::arrange(.data$sample_id)
   
-  # Add categorical second-level predictors if applicable
+  
+  # Categorical data  ----------------------------------------------------------
   if(fixed.effect == "categorical") {
     
     # check if correct type of predictors are provided
@@ -287,32 +415,25 @@ fit_growth <- function(
     if(!is.factor(cat_id)) cat_id <- factor(cat_id)
     
     # Create numeric id for category groupings
-    cat_id <- as.numeric(cat_id)
+    cat_id <- as.integer(cat_id)
     
     # link category factor to label
     cat_bridge <- data.frame(
       species = sp,
-      cat = sample_df[,category],
+      cat = sample_df[[category]],
       cat_id = cat_id
     ) %>% 
       dplyr::distinct()
     
-    # Arrange data into input list for Stan analysis
-    cat_data <- list(
-      N_CAT = dplyr::n_distinct(cat_id),
-      CAT = cat_id
-      )
-    
     # Add categorical data to input list
-    input_data <- c(input_data, cat_data)
-    
-    # Return input data and bridge table as a list
-    out <-list(input_data,sample_id_bridge,length_m,cat_bridge)
-    names(out) <- c("stan_data","id_bridge","mean_length","category_labels")
-    return(out)
+    input_data$K <- dplyr::n_distinct(cat_id)
+    input_data$CAT <- cat_id
+    input_data$CAT_BRIDGE <- cat_bridge
+
+    return(input_data)
   }
   
-  # add continuous second-level predictors if applicable
+  # Continuous data  -----------------------------------------------------------
   if(fixed.effect == "continuous"){
     
     # check if correct type of predictors are provided
@@ -334,15 +455,12 @@ fit_growth <- function(
       x_df <- x_df_raw
     }
     
-    
-    # Arrange data into input list for Stan analysis
-    linear_data <- list(
-      K = ncol(x_df),
-      X = x_df
-    )
-    
-    # Add linear data to input list
-    input_data <- c(input_data,linear_data)
+    # Add continuous data to input list
+    input_data$K = ncol(x_df)
+    input_data$X = as.matrix(x_df)
+    input_data$X_RAW = as.matrix(x_df_raw)
+  
+  # Linear predictions  --------------------------------------------------------
     
     # Estimate predictions across linear predictors?
     if (linear.predictions) {
@@ -363,19 +481,12 @@ fit_growth <- function(
         function(x) seq = seq(min(x),max(x),length.out = pred.len)
       )
       
-      # Arrange data into input list for Stan analysis
-      pred_data = list(
-        N_PRED = nrow(pred_x_df),
-        PRED_X = pred_x_df
-      )
-      
       # Add prediction data to input data
-      input_data <- c(input_data,pred_data)
+      input_data$N_PRED = nrow(pred_x_df)
+      input_data$PRED_X = pred_x_df
+      input_data$PRED_X_RAW <- pred_x_df_raw
       
-      # Return input data and bridge table as a list
-      out <-list(input_data,sample_id_bridge,length_m,pred_x_df_raw)
-      names(out) <- c("stan_data","id_bridge","mean_length","prediction_labels")
-      return(out)
+      return(input_data)
       
     } else {
       
@@ -383,38 +494,35 @@ fit_growth <- function(
       input_data$N_PRED <- 0
       input_data$PRED_X <- matrix(nrow = 0,ncol = input_data$K)
       
-      # Return input data and bridge table as a list
-      out <-list(input_data,sample_id_bridge,length_m)
-      names(out) <- c("stan_data","id_bridge","mean_length")
-      return(out)
+      return(input_data)
     }
   }
 }
 
 
-# Stan model look up helper  ---------------------------------------------------
-
-.extract_stan_file <- function(mod, fixed.effect) {
-  
-  # Create file name
-  file <- paste0(mod, "_", fixed.effect, ".stan")
-  
-  # Load file path from package structure
-  file.path <- system.file(
-    "stan",
-    file,
-    # package = utils::packageName()
-    package = "growthstack"
-  )
-  
-  if (file.path == "") {
-    stop(
-      "Stan model not found: ",
-      file,
-      call. = FALSE
-    )
-  }
-  
-  file.path
-}
+# Stan model look up helper  ===================================================
+## NOT NEEDED WITH SINGLE STAN FILE WORKFLOW
+# .extract_stan_file <- function(mod, fixed.effect) {
+#   
+#   # Create file name
+#   file <- paste0(mod, "_", fixed.effect, ".stan")
+#   
+#   # Load file path from package structure
+#   file.path <- system.file(
+#     "stan",
+#     file,
+#     # package = utils::packageName()
+#     package = "growthstack"
+#   )
+#   
+#   if (file.path == "") {
+#     stop(
+#       "Stan model not found: ",
+#       file,
+#       call. = FALSE
+#     )
+#   }
+#   
+#   file.path
+# }
 
