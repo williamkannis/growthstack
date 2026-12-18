@@ -1,4 +1,60 @@
 
+# ==============================================================================
+# Test data
+# ==============================================================================
+
+make_age_data <- function() {
+  
+  expand.grid(
+    species = c("Species_A", "Species_B"),
+    site = c("Site_1", "Site_2", "Site_3"),
+    year = c(2020, 2021),
+    fish = 1:3,
+    KEEP.OUT.ATTRS = FALSE,
+    stringsAsFactors = FALSE
+  ) %>%
+    dplyr::mutate(
+      length = 40 + fish * 5 + site_index(site) * 2 +
+        (year - 2020) * 3,
+      age = fish,
+      habitat = case_when(
+        site == "Site_1" ~ "Marsh",
+        site == "Site_2" ~ "Slough",
+        TRUE ~ "Canal"
+      ),
+      depth = case_when(
+        site == "Site_1" ~ 10,
+        site == "Site_2" ~ 20,
+        TRUE ~ 30
+      ),
+      temperature = 20 + (year - 2020) * 2 +
+        site_index(site)
+    ) %>%
+    dplyr::select(-fish)
+}
+
+site_index <- function(x) {
+  match(x, c("Site_1", "Site_2", "Site_3"))
+}
+
+age.df <- make_age_data()
+
+# Common arguments
+common_args <- list(
+  sp = "Species_A",
+  age.df = age.df,
+  sample.groups = c("site", "year")
+)
+
+# Helper to call the function
+prep <- function(...) {
+  do.call(
+    .prep_stan_data,
+    c(common_args, list(...))
+  )
+}
+
+
 # Create length and age input data frame ---------------------------------------
 .data_prep_test_helper <- function(){
   
