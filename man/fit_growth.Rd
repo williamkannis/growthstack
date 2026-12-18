@@ -5,18 +5,24 @@
 \title{Stan growth model batch run}
 \usage{
 fit_growth(
+  prior_check = F,
   mod.form = c("vb", "gz", "lg"),
   nu = 0,
-  fixed.effect = "random",
+  fixed.effect = c("random", "categorical", "continuous"),
   sample.groups,
+  inst.growth.pred = F,
+  inst.growth.length = NULL,
   category = NULL,
   predictors = NULL,
   scale = T,
   linear.predictions = F,
   pred.len = 100,
+  y_rep = F,
+  resid = F,
+  r2_bayes = F,
+  log_lik = F,
   sp,
   age.df,
-  len.df = NULL,
   ...,
   parallel = F,
   mc.cores = NULL
@@ -63,11 +69,6 @@ lengths (length), and ages (age). Additional columns for groupings are
 required for random effects. If second level fixed effects of selected, data
 must include columns for categorical groupings, or continuous predictors.}
 
-\item{len.df}{Data.frame with fish size structure. Used for average length
-for inst.growth comparisons across groupings. Must have columns for species
-names (species) and lengths (length). If NULL (default), lengths from
-age-length data will be used.}
-
 \item{...}{Additional arguments to be passed to stan. See documentation for
 stan function in rstan.}
 
@@ -75,6 +76,11 @@ stan function in rstan.}
 it is recommended to set the stan cores augment to zero.}
 
 \item{mc.cores}{Number of cores used for parallel processing.}
+
+\item{len.df}{Data.frame with fish size structure. Used for average length
+for inst.growth comparisons across groupings. Must have columns for species
+names (species) and lengths (length). If NULL (default), lengths from
+age-length data will be used.}
 }
 \value{
 Named list containing a list of Stanfit objects for each model
