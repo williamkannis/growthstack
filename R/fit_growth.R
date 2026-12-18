@@ -498,31 +498,3 @@ fit_growth <- function(
     }
   }
 }
-
-
-# Stan model look up helper  ===================================================
-## NOT NEEDED WITH SINGLE STAN FILE WORKFLOW
-# .extract_stan_file <- function(mod, fixed.effect) {
-#   
-#   # Create file name
-#   file <- paste0(mod, "_", fixed.effect, ".stan")
-#   
-#   # Load file path from package structure
-#   file.path <- system.file(
-#     "stan",
-#     file,
-#     # package = utils::packageName()
-#     package = "growthstack"
-#   )
-#   
-#   if (file.path == "") {
-#     stop(
-#       "Stan model not found: ",
-#       file,
-#       call. = FALSE
-#     )
-#   }
-#   
-#   file.path
-# }
-
