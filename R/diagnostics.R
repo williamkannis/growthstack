@@ -33,7 +33,7 @@ stan_diag <- function(mod.out,k_limit = 0.7){
   mod.summary <- as.data.frame(rstan::summary(mod.out)[[1]])
 
   # number of parameters that did not converge (anything >0 is unacceptable)
-  no.conv <- nrow(mod.summary %>% dplyr::filter(.data$Rhat > 1.1))
+  no.conv <- nrow(mod.summary %>% dplyr::filter(.data$Rhat > 1.01))
   
   # Bulk effective sample size
   low.eff <- nrow(mod.summary %>% dplyr::filter(.data$n_eff < 400))
