@@ -26,15 +26,11 @@
 #' fixed.effect == "continuous". Default is F.
 #' @param pred.len Number of predictions to make along range of predictor 
 #' variables. Only necessary if linear.predictions == T. Default is 100.
-#' @param age.df Data.frame containing age-length data for a set of species, 
-#' dates, and sites. Must have columns for species name (species), individual
-#' lengths (length), and ages (age). Additional columns for groupings are 
-#' required for random effects. If second level fixed effects of selected, data
-#' must include columns for categorical groupings, or continuous predictors.
-#' @param len.df Data.frame with fish size structure. Used for average length 
-#' for inst.growth comparisons across groupings. Must have columns for species 
-#' names (species) and lengths (length). If NULL (default), lengths from 
-#' age-length data will be used.
+#' @param age.df Data.frame containing age-length data for a singles species. 
+#' Must have columns forindividual lengths (length), and ages (age). Additional 
+#' columns for groupings are required for random effects. If second level fixed 
+#' effects of selected, data must include columns for categorical groupings, or 
+#' continuous predictors.
 #' @param ... Additional arguments to be passed to stan. See documentation for 
 #' stan function in rstan.
 #' @param parallel T or F. Run multiple model forms in parallel? Warning, if T,
@@ -64,10 +60,9 @@
 #' 
 #' Age-at-length and predictor data supplied as a data.frame are automatically  
 #' prepared into a named list for Bayesian hierarchical growth modelling in 
-#' Stan. Data is filtered by species, assigned a numeric group id based on 
-#' user-specified groupings. Mean size of that species across sites is estimated 
-#' using an optional size structure data.frame for length-standardized 
-#' instantaneous growth estimates. 
+#' Stan. Data are assigned a numeric group id based on 
+#' user-specified groupings. Users can supply a length to compare instantaneous 
+#' growth rate at set rate across groupings or predictors.
 #' 
 #' If selected, categorical or continuous second-level predictor variables are 
 #' prepared. For categorical data, categories are transformed into a numeric 
@@ -246,9 +241,6 @@ fit_growth <- function(
 
 # Data prep helper function  ===================================================
 
-## CHECK FOR LENGTH NAs
-
-
 .prep_stan_data <- function(
     age.df, 
     inst.growth.pred = F,
@@ -260,7 +252,6 @@ fit_growth <- function(
     scale = T,
     linear.predictions = F,  
     pred.len = 100){
-  
   
   
   # Validate inputs  -----------------------------------------------------------
@@ -299,11 +290,11 @@ fit_growth <- function(
     dplyr::arrange(.data$sample_id)
   n_sites <- dplyr::n_distinct(age_format$sample_id)
   
-  # Create table to bridge species specific sample_ids to years and sites
+  # Create table to bridge sample_ids to years and sites
   sample_id_bridge <- age_format %>% 
     dplyr::distinct(
       dplyr::across(
-        tidyr::all_of(c(sample.groups,"species", "sample_id"))
+        tidyr::all_of(c(sample.groups, "sample_id"))
         )
       )
   
@@ -447,7 +438,7 @@ fit_growth <- function(
     inst.growth.pred,
     inst.growth.length,
     sample.groups,
-    fixed.effect,
+    fixed.effect = c("random","categorical","continuous"),
     category,
     predictors,
     scale,
