@@ -5,30 +5,38 @@
 \title{Stan growth model batch run}
 \usage{
 fit_growth(
+  age.df,
   prior_check = F,
   mod.form = c("vb", "gz", "lg"),
+  priors = NULL,
   nu = 0,
   fixed.effect = c("random", "categorical", "continuous"),
   sample.groups,
-  inst.growth.pred = F,
-  inst.growth.length = NULL,
   category = NULL,
   predictors = NULL,
   scale = T,
+  inst.growth.pred = F,
+  inst.growth.length = NULL,
   linear.predictions = F,
   pred.len = 100,
   y_rep = F,
+  ppc = F,
   resid = F,
   r2_bayes = F,
   log_lik = F,
-  sp,
-  age.df,
+  sample_diag = F,
   ...,
   parallel = F,
   mc.cores = NULL
 )
 }
 \arguments{
+\item{age.df}{Data.frame containing age-length data for a singles species.
+Must have columns forindividual lengths (length), and ages (age). Additional
+columns for groupings are required for random effects. If second level fixed
+effects of selected, data must include columns for categorical groupings, or
+continuous predictors.}
+
 \item{mod.form}{Vector containing selected growth model forms ("vb" - von
 Bertalanffy, "gz" - Gompertz, "lg" - Logistic). Default is c("vb","gz","lg).}
 
@@ -61,14 +69,6 @@ fixed.effect == "continuous". Default is F.}
 \item{pred.len}{Number of predictions to make along range of predictor
 variables. Only necessary if linear.predictions == T. Default is 100.}
 
-\item{sp}{Character containing species name for data filtering.}
-
-\item{age.df}{Data.frame containing age-length data for a set of species,
-dates, and sites. Must have columns for species name (species), individual
-lengths (length), and ages (age). Additional columns for groupings are
-required for random effects. If second level fixed effects of selected, data
-must include columns for categorical groupings, or continuous predictors.}
-
 \item{...}{Additional arguments to be passed to stan. See documentation for
 stan function in rstan.}
 
@@ -76,11 +76,6 @@ stan function in rstan.}
 it is recommended to set the stan cores augment to zero.}
 
 \item{mc.cores}{Number of cores used for parallel processing.}
-
-\item{len.df}{Data.frame with fish size structure. Used for average length
-for inst.growth comparisons across groupings. Must have columns for species
-names (species) and lengths (length). If NULL (default), lengths from
-age-length data will be used.}
 }
 \value{
 Named list containing a list of Stanfit objects for each model
@@ -120,10 +115,9 @@ length along the entire range of range of each predictor variable.
 
 Age-at-length and predictor data supplied as a data.frame are automatically
 prepared into a named list for Bayesian hierarchical growth modelling in
-Stan. Data is filtered by species, assigned a numeric group id based on
-user-specified groupings. Mean size of that species across sites is estimated
-using an optional size structure data.frame for length-standardized
-instantaneous growth estimates.
+Stan. Data are assigned a numeric group id based on
+user-specified groupings. Users can supply a length to compare instantaneous
+growth rate at set rate across groupings or predictors.
 
 If selected, categorical or continuous second-level predictor variables are
 prepared. For categorical data, categories are transformed into a numeric
